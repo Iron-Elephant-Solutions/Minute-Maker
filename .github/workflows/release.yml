@@ -78,8 +78,10 @@ jobs:
           if [[ -z "$CSC_LINK" ]]; then
             unset CSC_LINK
             export CSC_IDENTITY_AUTO_DISCOVERY=false
+            pnpm run dist --publish never -c.mac.identity=- -c.mac.hardenedRuntime=false
+          else
+            pnpm run dist --publish never
           fi
-          pnpm run dist --publish never
 
       - name: Build Windows installer
         if: matrix.platform == 'windows'

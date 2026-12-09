@@ -27,9 +27,9 @@ test('packaging uses ASAR, platform ONNX filters, per-user NSIS, and an icon', a
   await fs.access(path.join(__dirname, '..', build.mac.icon));
 });
 
-test('unsigned macOS release builds unset the empty signing certificate', async () => {
+test('macOS release builds use ad-hoc signing only when no certificate is configured', async () => {
   const workflow = await fs.readFile(path.join(__dirname, '..', '.github', 'workflows', 'release.yml'), 'utf8');
-  assert.match(workflow, /if \[\[ -z "\$CSC_LINK" \]\]; then\s+unset CSC_LINK\s+export CSC_IDENTITY_AUTO_DISCOVERY=false\s+fi/);
+  assert.match(workflow, /if \[\[ -z "\$CSC_LINK" \]\]; then\s+unset CSC_LINK\s+export CSC_IDENTITY_AUTO_DISCOVERY=false\s+pnpm run dist --publish never -c\.mac\.identity=- -c\.mac\.hardenedRuntime=false\s+else\s+pnpm run dist --publish never\s+fi/);
 });
 
 test('release commands identify the repository without a checkout', async () => {
