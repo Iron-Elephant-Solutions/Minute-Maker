@@ -83,6 +83,11 @@
           <p class="settings-feedback is-hidden" id="settings-feedback" role="status"></p>
           <button class="secondary-button is-hidden" id="replace-smtp-credentials-button" type="button">Replace saved credentials</button>
         </section>
+        <section class="settings-section diagnostics-section"><h2>Model diagnostics</h2><p>Current session only. Error details may include local file paths.</p>
+          <label class="field"><span>Worker errors</span><textarea id="diagnostics-log" readonly placeholder="No model worker errors this session."></textarea></label>
+          <div class="settings-actions"><button class="secondary-button" id="save-diagnostics-button" type="button" disabled>Save diagnostics</button></div>
+          <p class="settings-feedback is-hidden" id="diagnostics-feedback" role="status"></p>
+        </section>
       </div>
     </section>
 

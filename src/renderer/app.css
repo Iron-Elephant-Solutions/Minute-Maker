@@ -234,6 +234,8 @@ main { flex: 1; min-height: 0; overflow: hidden auto; padding: 16px 24px 18px; }
 .settings-section { padding: 18px; background: var(--panel); border: 1px solid var(--line); border-radius: 7px; }
 .settings-section h2 { margin: 0; font-size: var(--text-heading); }
 .settings-section > p { margin: 6px 0 14px; color: var(--muted); font-size: 12px; }
+.diagnostics-section { grid-column: 1 / -1; min-width: 0; }
+.diagnostics-section textarea { width: 100%; height: 160px; resize: vertical; padding: 10px; border: 1px solid #c6d0c9; border-radius: 4px; background: white; font-family: monospace; font-size: 12px; }
 .settings-form { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .settings-form select { width: 100%; height: 43px; padding: 0 10px; border: 1px solid #c6d0c9; border-radius: 4px; background: white; }
 .settings-formats { grid-column: 1 / -1; min-width: 0; margin: 0; padding: 0; border: 0; }

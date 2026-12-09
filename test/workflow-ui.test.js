@@ -67,6 +67,64 @@ test('every renderer element is present in the application markup', async () => 
   }
 });
 
+test('model diagnostics are bounded, broadcast, and saved on request', async () => {
+  const main = await fs.readFile(path.join(__dirname, '..', 'src', 'main.js'), 'utf8');
+  const handlers = {};
+  const broadcasts = [];
+  const writes = [];
+  let selection = { canceled: true };
+  const context = {
+    modelDiagnostics: [],
+    console: { warn() {} },
+    BrowserWindow: { getAllWindows: () => [{ isDestroyed: () => false, webContents: { send: (...args) => broadcasts.push(args) } }] },
+    ipcMain: { handle: (name, handler) => { handlers[name] = handler; } },
+    dialog: { showSaveDialog: async () => selection },
+    mainWindow: {},
+    fs: { writeFile: async (...args) => writes.push(args) },
+  };
+  const record = main.slice(main.indexOf('function recordModelDiagnostic('), main.indexOf('function resolvePortableNode('));
+  const registration = main.slice(main.indexOf("  ipcMain.handle('diagnostics:get'"), main.indexOf("  ipcMain.handle('auto:complete'"));
+  vm.runInNewContext(`${record}\n${registration}`, context);
+  await assert.rejects(handlers['diagnostics:save'](), /no model diagnostics/i);
+  for (let index = 0; index < 101; index += 1) context.recordModelDiagnostic(`error-${index}`);
+  assert.equal(context.modelDiagnostics.length, 100);
+  assert.doesNotMatch(handlers['diagnostics:get'](), /error-0(?:\n|$)/);
+  assert.match(handlers['diagnostics:get'](), /error-100/);
+  assert.equal(broadcasts.at(-1)[0], 'diagnostics:update');
+  assert.equal(await handlers['diagnostics:save'](), false);
+  assert.equal(writes.length, 0);
+  selection = { canceled: false, filePath: '/chosen/diagnostics.txt' };
+  assert.equal(await handlers['diagnostics:save'](), true);
+  assert.equal(writes[0][0], selection.filePath);
+  assert.match(writes[0][1], /error-100/);
+  context.recordModelDiagnostic('x'.repeat(32001));
+  assert.match(context.modelDiagnostics.at(-1), /\[Diagnostic truncated\]/);
+});
+
+test('settings diagnostics update and report save results', async () => {
+  const renderer = await fs.readFile(path.join(__dirname, '..', 'src', 'renderer', 'app.js'), 'utf8');
+  const diagnosticFunctions = renderer.slice(renderer.indexOf('function renderDiagnostics('), renderer.indexOf('async function loadSettings('));
+  const feedback = { textContent: '', classList: { toggle() {}, remove() {}, add() {} } };
+  const elements = {
+    'diagnostics-log': { value: '' },
+    'save-diagnostics-button': { disabled: false },
+    'diagnostics-feedback': feedback,
+  };
+  let save = async () => true;
+  const context = { elements, window: { torMinutes: { saveDiagnostics: () => save() } } };
+  vm.runInNewContext(diagnosticFunctions, context);
+  context.renderDiagnostics('worker failed');
+  assert.equal(elements['diagnostics-log'].value, 'worker failed');
+  assert.equal(elements['save-diagnostics-button'].disabled, false);
+  await context.saveDiagnostics();
+  assert.equal(feedback.textContent, 'Diagnostics saved.');
+  save = async () => { throw new Error('Permission denied'); };
+  await context.saveDiagnostics();
+  assert.equal(feedback.textContent, 'Permission denied');
+  context.renderDiagnostics('');
+  assert.equal(elements['save-diagnostics-button'].disabled, true);
+});
+
 test('workflow UI exposes reachable steps, agenda skip, find/replace, playback, and auto-dismissing feedback', async () => {
   const root = path.join(__dirname, '..', 'src');
   const [html, renderer, main] = await Promise.all([

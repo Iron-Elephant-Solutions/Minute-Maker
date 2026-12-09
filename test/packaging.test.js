@@ -13,7 +13,7 @@ test('packaging uses ASAR, platform ONNX filters, per-user NSIS, and an icon', a
   assert.equal(build.productName, 'Minute Maker');
   assert.equal(build.appId, 'com.minutemaker.desktop');
   assert.equal(build.asar, true);
-  assert.match(build.asarUnpack.join('\n'), /node\/\*\*/);
+  assert.ok(build.asarUnpack.includes('node_modules/**'));
   assert.match(build.mac.files.join('\n'), /onnxruntime-web/);
   assert.match(build.mac.files.join('\n'), /win32/);
   assert.match(build.win.files.join('\n'), /darwin/);
@@ -25,6 +25,38 @@ test('packaging uses ASAR, platform ONNX filters, per-user NSIS, and an icon', a
   assert.equal(build.win.icon, 'assets/icon.png');
   assert.equal(build.linux.icon, 'assets/icon.png');
   await fs.access(path.join(__dirname, '..', build.mac.icon));
+});
+
+test('packaged portable Node loads the model dependencies', { skip: !process.env.TEST_PACKAGED_WORKER }, async () => {
+  const dist = path.join(__dirname, '..', 'dist');
+  let resources;
+  if (process.platform === 'darwin') {
+    const macDirectory = (await fs.readdir(dist)).find((name) => name === 'mac' || name.startsWith('mac-'));
+    assert.ok(macDirectory, 'macOS app bundle not found');
+    resources = path.join(dist, macDirectory, 'Minute Maker.app', 'Contents', 'Resources');
+  } else {
+    resources = path.join(dist, process.platform === 'win32' ? 'win-unpacked' : 'linux-unpacked', 'resources');
+  }
+  const root = path.join(resources, 'app.asar.unpacked');
+  const node = path.join(root, 'node_modules', 'node', 'bin', process.platform === 'win32' ? 'node.exe' : 'node');
+  const script = `
+    const path = require('node:path');
+    const sharpPath = require.resolve('sharp');
+    const detectLibcPath = require.resolve('detect-libc', { paths: [path.dirname(sharpPath)] });
+    if (!sharpPath.startsWith(process.cwd() + path.sep) || !detectLibcPath.startsWith(process.cwd() + path.sep)) {
+      throw new Error('Model dependencies resolved outside the packaged app');
+    }
+    require('sharp');
+    import('@huggingface/transformers').then(({ pipeline }) => {
+      if (typeof pipeline !== 'function') throw new Error('Model pipeline is unavailable');
+    }).catch((error) => { console.error(error); process.exitCode = 1; });
+  `;
+  const result = spawnSync(node, ['-e', script], {
+    cwd: root,
+    encoding: 'utf8',
+    env: { ...process.env, NODE_PATH: '' },
+  });
+  assert.equal(result.status, 0, result.stderr || result.error?.message);
 });
 
 test('macOS release builds use ad-hoc signing only when no certificate is configured', async () => {

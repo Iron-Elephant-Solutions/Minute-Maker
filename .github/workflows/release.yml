@@ -91,6 +91,11 @@ jobs:
         if: matrix.platform == 'linux'
         run: pnpm run dist --publish never
 
+      - name: Verify packaged model dependencies
+        env:
+          TEST_PACKAGED_WORKER: '1'
+        run: node --test test/packaging.test.js
+
       - name: Upload macOS installer
         if: matrix.platform == 'macos'
         uses: actions/upload-artifact@v4

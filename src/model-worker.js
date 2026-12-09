@@ -10,23 +10,25 @@ function runModelWorker({
   utilityProcess,
   serviceName,
   onWorker = () => {},
+  onDiagnostic = (message) => console.warn(message),
   allowFallback = true,
   nodeFallbackPath,
+  preferPortableNode = false,
 }) {
-  const launchUtility = () => runWorker('utility');
-  const launchElectronFallback = () => runWorker('electron-node');
-  const launchNodeFallback = () => runWorker('portable-node');
+  const modes = preferPortableNode && nodeFallbackPath
+    ? ['portable-node', 'utility', 'electron-node']
+    : ['utility', 'electron-node', ...(nodeFallbackPath ? ['portable-node'] : [])];
 
-  function runWorker(mode) {
+  function runWorker(index) {
+    const mode = modes[index];
     return new Promise((resolve, reject) => {
       let child;
       let stderr = '';
       let stdout = '';
       let settled = false;
       let workerError;
-      const fallback = allowFallback && (
-        mode === 'utility' || (mode === 'electron-node' && nodeFallbackPath)
-      );
+      let lastStage;
+      const fallback = allowFallback && index + 1 < modes.length;
 
       function finish(error, value) {
         if (settled) return;
@@ -47,9 +49,18 @@ function runModelWorker({
         if (message.type === 'result') finish(undefined, message.result ?? message.markdown);
         if (message.type === 'ready') finish(undefined, message.result ?? true);
         if (message.type === 'error') workerError = new Error(message.message);
+        if (message.type === 'stage' && typeof message.stage === 'string') lastStage = message.stage;
       }
 
-      function handleExit(code) {
+      function reportFailure(error, code, exitSignal) {
+        const exit = code == null ? '' : ` (exit code ${code})`;
+        const termination = exitSignal ? ` (signal ${exitSignal})` : '';
+        const stage = lastStage ? ` [stage: ${lastStage}]` : '';
+        const details = stderr.trim() ? `\n${stderr.trim()}` : '';
+        onDiagnostic(`[${serviceName || 'Model worker'}] ${mode} worker failed${exit}${termination}${stage}: ${error.message}${details}`);
+      }
+
+      function handleExit(code, exitSignal) {
         onWorker(child, false);
         if (settled) return;
         signal?.removeEventListener('abort', abort);
@@ -58,11 +69,13 @@ function runModelWorker({
           return;
         }
         const error = workerError || new Error(
-          stderr.trim().split('\n').at(-1) || `Model worker exited with code ${code}.`,
+          stderr.trim().split('\n').at(-1) || (exitSignal
+            ? `Model worker terminated by signal ${exitSignal}.`
+            : `Model worker exited with code ${code}.`),
         );
+        reportFailure(error, code, exitSignal);
         if (fallback) {
-          const nextLaunch = mode === 'utility' ? launchElectronFallback : launchNodeFallback;
-          nextLaunch().then(resolve, reject);
+          runWorker(index + 1).then(resolve, reject);
           return;
         }
         reject(error);
@@ -99,9 +112,9 @@ function runModelWorker({
           child.once('spawn', () => child.stdin.end(JSON.stringify(request)));
         }
       } catch (error) {
+        reportFailure(error);
         if (fallback) {
-          const nextLaunch = mode === 'utility' ? launchElectronFallback : launchNodeFallback;
-          nextLaunch().then(resolve, reject);
+          runWorker(index + 1).then(resolve, reject);
         } else {
           reject(error);
         }
@@ -109,7 +122,7 @@ function runModelWorker({
       }
 
       child.stderr?.on('data', (chunk) => { stderr += chunk.toString(); });
-      child.once('exit', handleExit);
+      child.once(mode === 'utility' ? 'exit' : 'close', handleExit);
       child.on('error', (error, location, report) => {
         if (typeof error === 'string') {
           workerError = new Error(`${error}${location ? ` at ${location}` : ''}${report ? `\n${report}` : ''}`);
@@ -123,7 +136,7 @@ function runModelWorker({
     });
   }
 
-  return launchUtility();
+  return runWorker(0);
 }
 
 module.exports = { runModelWorker };

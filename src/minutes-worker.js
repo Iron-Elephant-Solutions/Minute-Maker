@@ -17,9 +17,11 @@ function send(message) {
 
 async function main() {
   const request = await receiveWorkerRequest(port);
+  send({ type: 'stage', stage: 'loading model runtime' });
   const { pipeline, env } = await import('@huggingface/transformers');
   env.cacheDir = request.cacheDir;
 
+  send({ type: 'stage', stage: 'loading minutes model' });
   const generator = await pipeline(
     'text-generation',
     request.modelId ?? 'onnx-community/Qwen2.5-1.5B-Instruct',
@@ -57,6 +59,7 @@ async function main() {
 
   for (let index = 0; index < transcriptChunks.length; index += 1) {
     if (completed.has(index)) continue;
+    send({ type: 'stage', stage: 'drafting minutes' });
     send({
       type: 'progress',
       payload: {
@@ -89,6 +92,7 @@ async function main() {
 
   const ordered = transcriptChunks.map((_chunk, index) => completed.get(index));
   const merged = mergeChunkMarkdown(ordered);
+  send({ type: 'stage', stage: 'writing overview' });
   send({
     type: 'progress',
     payload: {

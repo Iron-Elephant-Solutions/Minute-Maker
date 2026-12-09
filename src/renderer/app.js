@@ -7,6 +7,7 @@ const elements = Object.fromEntries([
   'redownload-models-button', 'settings-model-error', 'smtp-recipient', 'smtp-host', 'smtp-port',
   'smtp-security', 'smtp-username', 'smtp-password', 'smtp-format-docx', 'smtp-format-pdf',
   'smtp-format-txt', 'save-settings-button', 'test-email-button', 'settings-feedback', 'replace-smtp-credentials-button',
+  'diagnostics-log', 'save-diagnostics-button', 'diagnostics-feedback',
   'event-list', 'event-count', 'event-search', 'dashboard-empty', 'dashboard-empty-title',
   'dashboard-empty-copy', 'new-event-button', 'empty-new-event-button', 'home-button',
   'back-to-events-button', 'wizard-title', 'draft-label', 'wizard-stage', 'event-name',
@@ -53,6 +54,7 @@ const transcriptAutosave = window.unsavedWork.createDebouncedAction(saveTranscri
 const dateFormatter = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 
 window.torMinutes.onJobUpdate(renderJobUpdate);
+window.torMinutes.onDiagnostics(renderDiagnostics);
 window.torMinutes.onOpenEvent((eventId) => openEvent(eventId));
 window.torMinutes.currentJob().then(renderJobUpdate).catch(() => {});
 initialize();
@@ -113,6 +115,7 @@ elements['redownload-models-button'].addEventListener('click', redownloadModels)
 elements['save-settings-button'].addEventListener('click', saveSettings);
 elements['replace-smtp-credentials-button'].addEventListener('click', replaceSmtpCredentials);
 elements['test-email-button'].addEventListener('click', testEmail);
+elements['save-diagnostics-button'].addEventListener('click', saveDiagnostics);
 elements['event-search'].addEventListener('input', () => {
   clearTimeout(dashboardSearchTimer);
   dashboardSearchTimer = setTimeout(refreshDashboardEvents, 200);
@@ -224,7 +227,31 @@ async function showSettings() {
   elements['dashboard-view'].classList.add('is-hidden');
   elements['wizard-view'].classList.add('is-hidden');
   elements['settings-view'].classList.remove('is-hidden');
+  window.torMinutes.getDiagnostics().then(renderDiagnostics).catch((error) => showDiagnosticsFeedback(error.message || 'Could not load diagnostics.', true));
   await loadSettings();
+}
+
+function renderDiagnostics(diagnostics) {
+  elements['diagnostics-log'].value = diagnostics;
+  elements['save-diagnostics-button'].disabled = !diagnostics;
+}
+
+function showDiagnosticsFeedback(message, isError = false) {
+  elements['diagnostics-feedback'].textContent = message;
+  elements['diagnostics-feedback'].classList.toggle('is-error', isError);
+  elements['diagnostics-feedback'].classList.remove('is-hidden');
+}
+
+async function saveDiagnostics() {
+  elements['save-diagnostics-button'].disabled = true;
+  elements['diagnostics-feedback'].classList.add('is-hidden');
+  try {
+    if (await window.torMinutes.saveDiagnostics()) showDiagnosticsFeedback('Diagnostics saved.');
+  } catch (error) {
+    showDiagnosticsFeedback(error.message || 'Could not save diagnostics.', true);
+  } finally {
+    elements['save-diagnostics-button'].disabled = !elements['diagnostics-log'].value;
+  }
 }
 
 async function loadSettings() {

@@ -17,6 +17,7 @@ const { buildAudioBlocks } = require('./transcription-plan');
 const nodemailer = require('nodemailer');
 
 const activeModelWorkers = new Set();
+const modelDiagnostics = [];
 const lastExportedPaths = new Set();
 const jobManager = new JobManager(handleJobUpdate);
 let eventStore;
@@ -137,6 +138,16 @@ function trackWorker(worker, active) {
   else activeModelWorkers.delete(worker);
 }
 
+function recordModelDiagnostic(message) {
+  console.warn(message);
+  const truncated = message.length > 32000 ? `${message.slice(0, 32000)}\n[Diagnostic truncated]` : message;
+  modelDiagnostics.push(`${new Date().toISOString()} ${truncated}`);
+  if (modelDiagnostics.length > 100) modelDiagnostics.shift();
+  for (const window of BrowserWindow.getAllWindows()) {
+    if (!window.isDestroyed()) window.webContents.send('diagnostics:update', modelDiagnostics.join('\n\n'));
+  }
+}
+
 function resolvePortableNode() {
   try {
     const packageDirectory = path.dirname(require.resolve('node/package.json'))
@@ -156,7 +167,9 @@ function generateMinutesInWorker(transcript, event, outputDirectory, cacheDir, o
     utilityProcess,
     serviceName: 'Minute Maker AI',
     onWorker: trackWorker,
+    onDiagnostic: recordModelDiagnostic,
     nodeFallbackPath: resolvePortableNode(),
+    preferPortableNode: process.platform === 'darwin',
   });
 }
 
@@ -168,7 +181,9 @@ function prepareMinutesModel(cacheDir, onProgress) {
     utilityProcess,
     serviceName: 'Minute Maker AI',
     onWorker: trackWorker,
+    onDiagnostic: recordModelDiagnostic,
     nodeFallbackPath: resolvePortableNode(),
+    preferPortableNode: process.platform === 'darwin',
   });
 }
 
@@ -180,6 +195,7 @@ function prepareTranscriber(cacheDir, onProgress) {
     utilityProcess,
     serviceName: 'Minute Maker Transcription',
     onWorker: trackWorker,
+    onDiagnostic: recordModelDiagnostic,
   });
 }
 
@@ -192,6 +208,7 @@ function transcribeInWorker(request, cacheDir, onProgress, signal) {
     utilityProcess,
     serviceName: 'Minute Maker Transcription',
     onWorker: trackWorker,
+    onDiagnostic: recordModelDiagnostic,
   });
 }
 
@@ -459,6 +476,18 @@ app.whenReady().then(async () => {
   ipcMain.handle('settings:get', () => getSettings());
   ipcMain.handle('settings:save', (_event, settings, options) => saveSettings(settings, options));
   ipcMain.handle('settings:test-email', (_event, settings) => sendTestEmail(settings));
+  ipcMain.handle('diagnostics:get', () => modelDiagnostics.join('\n\n'));
+  ipcMain.handle('diagnostics:save', async () => {
+    if (!modelDiagnostics.length) throw new Error('There are no model diagnostics to save.');
+    const { canceled, filePath } = await dialog.showSaveDialog(mainWindow, {
+      title: 'Save model diagnostics',
+      defaultPath: 'minute-maker-diagnostics.txt',
+      filters: [{ name: 'Text files', extensions: ['txt'] }],
+    });
+    if (canceled || !filePath) return false;
+    await fs.writeFile(filePath, `${modelDiagnostics.join('\n\n')}\n`, 'utf8');
+    return true;
+  });
   ipcMain.handle('auto:complete', async (_event, eventId, minutesHtml) => {
     const storedEvent = eventStore.get(eventId);
     if (!storedEvent) throw new Error('Event not found.');

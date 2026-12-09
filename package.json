@@ -1,6 +1,6 @@
 {
   "name": "minute-maker",
-  "version": "0.0.2",
+  "version": "0.0.3",
   "private": true,
   "description": "Local-first meeting transcription and minutes.",
   "packageManager": "pnpm@10.32.1",
@@ -21,17 +21,7 @@
     ],
     "asarUnpack": [
       "src/**",
-      "node_modules/@huggingface/jinja/**",
-      "node_modules/@huggingface/transformers/**",
-      "node_modules/@napi-rs/canvas/**",
-      "node_modules/@tesseract.js-data/eng/**",
-      "node_modules/ffmpeg-static/**",
-      "node_modules/node/**",
-      "node_modules/onnxruntime-common/**",
-      "node_modules/onnxruntime-node/**",
-      "node_modules/regenerator-runtime/**",
-      "node_modules/sharp/**",
-      "node_modules/tesseract.js/**"
+      "node_modules/**"
     ],
     "mac": {
       "target": [

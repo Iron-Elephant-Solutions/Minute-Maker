@@ -8,6 +8,13 @@ contextBridge.exposeInMainWorld('torMinutes', {
   getSettings: () => ipcRenderer.invoke('settings:get'),
   saveSettings: (settings, options) => ipcRenderer.invoke('settings:save', settings, options),
   testEmail: (settings) => ipcRenderer.invoke('settings:test-email', settings),
+  getDiagnostics: () => ipcRenderer.invoke('diagnostics:get'),
+  saveDiagnostics: () => ipcRenderer.invoke('diagnostics:save'),
+  onDiagnostics: (listener) => {
+    const handler = (_event, diagnostics) => listener(diagnostics);
+    ipcRenderer.on('diagnostics:update', handler);
+    return () => ipcRenderer.removeListener('diagnostics:update', handler);
+  },
   completeAutoMode: (eventId, minutesHtml) => ipcRenderer.invoke('auto:complete', eventId, minutesHtml),
   onSetupProgress: (listener) => {
     const handler = (_event, progress) => listener(progress);
