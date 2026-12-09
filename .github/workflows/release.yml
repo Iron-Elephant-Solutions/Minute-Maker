@@ -76,6 +76,7 @@ jobs:
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
           if [[ -z "$CSC_LINK" ]]; then
+            unset CSC_LINK
             export CSC_IDENTITY_AUTO_DISCOVERY=false
           fi
           pnpm run dist --publish never

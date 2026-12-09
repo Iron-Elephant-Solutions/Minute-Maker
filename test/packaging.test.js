@@ -24,3 +24,8 @@ test('packaging uses ASAR, platform ONNX filters, per-user NSIS, and an icon', a
   assert.equal(build.linux.icon, 'assets/icon.png');
   await fs.access(path.join(__dirname, '..', build.mac.icon));
 });
+
+test('unsigned macOS release builds unset the empty signing certificate', async () => {
+  const workflow = await fs.readFile(path.join(__dirname, '..', '.github', 'workflows', 'release.yml'), 'utf8');
+  assert.match(workflow, /if \[\[ -z "\$CSC_LINK" \]\]; then\s+unset CSC_LINK\s+export CSC_IDENTITY_AUTO_DISCOVERY=false\s+fi/);
+});
