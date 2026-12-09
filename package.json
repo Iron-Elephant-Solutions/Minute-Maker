@@ -1,0 +1,117 @@
+{
+  "name": "minute-maker",
+  "version": "0.0.1",
+  "private": true,
+  "description": "Local-first meeting transcription and minutes.",
+  "packageManager": "pnpm@10.32.1",
+  "main": "src/main.js",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test",
+    "pack": "electron-builder --dir",
+    "dist": "electron-builder"
+  },
+  "build": {
+    "appId": "com.minutemaker.desktop",
+    "productName": "Minute Maker",
+    "asar": true,
+    "files": [
+      "src/**/*",
+      "package.json"
+    ],
+    "asarUnpack": [
+      "src/**",
+      "node_modules/@huggingface/jinja/**",
+      "node_modules/@huggingface/transformers/**",
+      "node_modules/@napi-rs/canvas/**",
+      "node_modules/@tesseract.js-data/eng/**",
+      "node_modules/ffmpeg-static/**",
+      "node_modules/node/**",
+      "node_modules/onnxruntime-common/**",
+      "node_modules/onnxruntime-node/**",
+      "node_modules/regenerator-runtime/**",
+      "node_modules/sharp/**",
+      "node_modules/tesseract.js/**"
+    ],
+    "mac": {
+      "target": [
+        "dmg"
+      ],
+      "category": "public.app-category.productivity",
+      "icon": "assets/icon.png",
+      "files": [
+        "src/**/*",
+        "package.json",
+        "!node_modules/onnxruntime-web/**",
+        "!node_modules/onnxruntime-node/bin/napi-v3/linux/**",
+        "!node_modules/onnxruntime-node/bin/napi-v3/win32/**"
+      ]
+    },
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "assets/icon.png",
+      "files": [
+        "src/**/*",
+        "package.json",
+        "!node_modules/onnxruntime-web/**",
+        "!node_modules/onnxruntime-node/bin/napi-v3/darwin/**",
+        "!node_modules/onnxruntime-node/bin/napi-v3/linux/**"
+      ]
+    },
+    "linux": {
+      "target": [
+        "AppImage"
+      ],
+      "category": "Office",
+      "icon": "assets/icon.png",
+      "files": [
+        "src/**/*",
+        "package.json",
+        "!node_modules/onnxruntime-web/**",
+        "!node_modules/onnxruntime-node/bin/napi-v3/darwin/**",
+        "!node_modules/onnxruntime-node/bin/napi-v3/win32/**"
+      ]
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "allowElevation": false
+    }
+  },
+  "dependencies": {
+    "@huggingface/transformers": "^3.8.1",
+    "@napi-rs/canvas": "1.2.1",
+    "@tesseract.js-data/eng": "^1.0.0",
+    "docx": "^9.16.2",
+    "ffmpeg-static": "^5.2.0",
+    "htmlparser2": "^12.0.0",
+    "node": "24.14.0",
+    "nodemailer": "^10.6.5",
+    "pdfjs-dist": "6.5.438",
+    "sanitize-html": "^2.18.2",
+    "tesseract.js": "7.0.0"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "electron",
+      "electron-winstaller",
+      "ffmpeg-static",
+      "node",
+      "onnxruntime-node",
+      "protobufjs",
+      "sharp",
+      "tesseract.js"
+    ]
+  },
+  "devDependencies": {
+    "electron": "^45.6.2",
+    "electron-builder": "^26.18.0"
+  }
+}

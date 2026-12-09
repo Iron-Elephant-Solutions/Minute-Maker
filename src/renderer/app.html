@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:">
+  <title>Minute Maker</title>
+  <link rel="stylesheet" href="app.css">
+  <script src="unsaved-work.js" defer></script>
+  <script src="regeneration-confirmation.js" defer></script>
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <header class="app-header">
+    <button class="brand" id="home-button" type="button" aria-label="Show recent events">
+      <span class="brand-mark">MM</span>
+      <span><strong>Minute Maker</strong><small>Local meeting records</small></span>
+    </button>
+    <div class="header-actions">
+      <button class="text-button" id="settings-button" type="button">Settings</button>
+      <button class="new-event-button" id="new-event-button" type="button"><span aria-hidden="true">+</span> New event</button>
+    </div>
+  </header>
+
+  <div class="job-bar is-hidden" id="job-bar" aria-live="polite">
+    <div class="job-copy"><strong id="job-label">Working...</strong><span id="job-message">Starting...</span></div>
+    <progress class="job-progress" id="job-progress-bar" max="100"></progress>
+    <span class="job-percent" id="job-percent">Working</span>
+    <span class="job-time" id="job-time">Elapsed 0:00 · ETA --</span>
+    <button class="secondary-button small" id="cancel-job-button" type="button">Cancel</button>
+  </div>
+
+  <div class="setup-overlay is-hidden" id="setup-overlay" role="dialog" aria-modal="true" aria-labelledby="setup-title">
+    <div class="setup-panel">
+      <div class="setup-mark" aria-hidden="true">MM</div>
+      <p class="eyebrow">One-time local setup</p>
+      <h1 id="setup-title">Prepare your workspace</h1>
+      <p class="setup-copy">Whisper transcribes your recordings locally. The minutes model downloads when you first create minutes.</p>
+      <div class="model-list">
+        <div class="model-row" id="whisper-model-row"><span class="model-state"></span><div><strong>Whisper transcription</strong><small>About 42 MB</small></div></div>
+        <div class="model-row" id="qwen-model-row"><span class="model-state"></span><div><strong>Qwen minutes model</strong><small>About 1.7 GB · downloaded on first use</small></div></div>
+      </div>
+      <div class="setup-progress is-hidden" id="setup-progress"><span id="setup-message">Preparing models...</span><progress class="progress-track" id="setup-progress-bar" max="100" value="10">10%</progress></div>
+      <p class="error-message is-hidden" id="setup-error" role="alert"></p>
+      <button class="primary-button" id="download-models-button" type="button">Download Whisper</button>
+    </div>
+  </div>
+
+  <main>
+    <section class="view dashboard-view" id="dashboard-view">
+      <div class="dashboard-intro">
+        <div class="dashboard-heading"><h1>Recent events</h1><span><strong id="event-count">0</strong> saved</span></div>
+        <input id="event-search" type="search" placeholder="Search by event name or location" aria-label="Search events" autocomplete="off">
+      </div>
+      <div class="event-grid" id="event-list" aria-live="polite"></div>
+      <div class="dashboard-empty" id="dashboard-empty">
+        <div class="empty-timeline" aria-hidden="true"><i></i><i></i><i></i></div>
+        <h2 id="dashboard-empty-title">No events yet</h2>
+        <p id="dashboard-empty-copy">Create an event to collect its agenda, transcript, and approved minutes.</p>
+        <button class="primary-button compact" id="empty-new-event-button" type="button">Create first event</button>
+      </div>
+    </section>
+
+    <section class="view settings-view is-hidden" id="settings-view">
+      <div class="settings-heading"><div><p class="eyebrow">Workspace</p><h1>Settings</h1></div><button class="secondary-button" id="settings-back-button" type="button">Back</button></div>
+      <div class="settings-layout">
+        <section class="settings-section"><h2>Local models</h2><p>Manage the models used for transcription and minute drafting.</p>
+          <div class="model-list"><div class="model-row" id="settings-whisper-row"><span class="model-state"></span><div><strong>Whisper transcription</strong><small id="settings-whisper-detail">Checking...</small></div></div><div class="model-row" id="settings-minutes-row"><span class="model-state"></span><div><strong>Qwen minutes model</strong><small id="settings-minutes-detail">Checking...</small></div></div></div>
+          <button class="secondary-button" id="redownload-models-button" type="button">Redownload missing models</button>
+          <p class="error-message is-hidden" id="settings-model-error" role="alert"></p>
+        </section>
+        <section class="settings-section"><h2>Auto Mode email</h2><p>Send completed minutes and exports after an unattended recording finishes.</p>
+          <form class="settings-form" id="smtp-form">
+            <label class="field full"><span>Recipient email</span><input id="smtp-recipient" type="email" placeholder="you@example.com"></label>
+            <label class="field full"><span>SMTP host</span><input id="smtp-host" placeholder="smtp.example.com"></label>
+            <label class="field"><span>Port</span><input id="smtp-port" type="number" min="1" max="65535" value="587"></label>
+            <label class="field"><span>Security</span><select id="smtp-security"><option value="tls">STARTTLS</option><option value="ssl">SSL/TLS</option><option value="none">None</option></select></label>
+            <label class="field full"><span>Username</span><input id="smtp-username" autocomplete="username"></label>
+            <label class="field full"><span>Password</span><input id="smtp-password" type="password" autocomplete="current-password"></label>
+            <fieldset class="settings-formats"><legend>Send files</legend><div class="settings-checks"><label><input id="smtp-format-docx" type="checkbox" checked> Word</label><label><input id="smtp-format-pdf" type="checkbox"> PDF</label><label><input id="smtp-format-txt" type="checkbox" checked> Text</label></div></fieldset>
+          </form>
+          <div class="settings-actions"><button class="primary-button" id="save-settings-button" type="button">Save settings</button><button class="secondary-button" id="test-email-button" type="button">Send test email</button></div>
+          <p class="settings-feedback is-hidden" id="settings-feedback" role="status"></p>
+          <button class="secondary-button is-hidden" id="replace-smtp-credentials-button" type="button">Replace saved credentials</button>
+        </section>
+      </div>
+    </section>
+
+    <section class="view wizard-view is-hidden" id="wizard-view">
+      <div class="wizard-topline">
+        <button class="back-button" id="back-to-events-button" type="button" aria-label="Back to events">←</button>
+        <h1 id="wizard-title">New event</h1>
+        <span class="draft-label" id="draft-label">Draft</span>
+      </div>
+      <ol class="wizard-steps" id="wizard-steps">
+        <li class="is-active" data-step="1"><button class="wizard-step-button" type="button"><span>1</span><strong>Details</strong></button></li>
+        <li data-step="2"><button class="wizard-step-button" type="button" disabled><span>2</span><strong>Agenda</strong></button></li>
+        <li data-step="3"><button class="wizard-step-button" type="button" disabled><span>3</span><strong>Recording</strong></button></li>
+        <li data-step="4"><button class="wizard-step-button" type="button" disabled><span>4</span><strong>Transcript</strong></button></li>
+        <li data-step="5"><button class="wizard-step-button" type="button" disabled><span>5</span><strong>Minutes</strong></button></li>
+      </ol>
+
+      <div class="wizard-stage" id="wizard-stage">
+        <section class="wizard-panel is-compact" data-panel="1">
+          <form class="form-grid" id="event-details-form">
+            <label class="field full"><span>Event name</span><input id="event-name" required placeholder="Monthly board meeting"></label>
+            <label class="field"><span>Date and time</span><input id="event-datetime" required type="datetime-local"></label>
+            <label class="field"><span>Location</span><input id="event-location" placeholder="Town hall or virtual"></label>
+            <label class="field full"><span>Organizer</span><input id="event-organizer" placeholder="Board secretary"></label>
+          </form>
+          <div class="panel-actions"><span class="panel-hint">You can revise this later.</span><button class="primary-button" id="details-next-button" type="button">Continue to agenda</button></div>
+        </section>
+
+        <section class="wizard-panel agenda-panel" id="agenda-panel" data-panel="2" hidden>
+          <div class="agenda-source">
+            <button class="upload-control" id="agenda-upload-button" type="button"><span class="upload-icon">+</span><span><strong id="agenda-file-name">Choose or drop the agenda PDF</strong><small id="agenda-file-detail">Text or scanned PDF · read locally on this computer</small></span><b>Browse</b></button>
+            <div class="inline-progress is-hidden" id="agenda-progress"><span id="agenda-progress-message">Reading agenda...</span><progress class="progress-track" id="agenda-progress-bar" max="100" value="15">15%</progress></div>
+            <button class="text-button agenda-manual-button" id="agenda-manual-button" type="button">Or type it in manually</button>
+          </div>
+          <label class="field full agenda-review"><span>Agenda text</span><textarea id="agenda-text" placeholder="Type or paste the agenda here."></textarea></label>
+          <div class="panel-actions"><button class="secondary-button" data-back="1" type="button">Back</button><div class="final-actions"><button class="secondary-button" id="skip-agenda-button" type="button">Skip agenda</button><button class="primary-button" id="agenda-next-button" type="button">Save agenda & continue</button></div></div>
+        </section>
+
+        <section class="wizard-panel recording-panel" id="recording-panel" data-panel="3" hidden>
+          <button class="upload-control video-control" id="video-upload-button" type="button"><span class="upload-icon">▶</span><span><strong id="video-file-name">Choose or drop a recording</strong><small id="video-file-detail">Audio: MP3, WAV, M4A, AAC, FLAC, OGG, Opus, WMA. Video: MP4, MOV, MKV, AVI, WebM, M4V, WMV.</small></span><b>Browse</b></button>
+          <label class="toggle-row"><input id="keep-audio" type="checkbox"><span><strong>Keep extracted WAV audio</strong><small>A 16 kHz mono copy will be saved for future reference.</small></span></label>
+          <label class="toggle-row auto-mode-toggle"><input id="auto-mode" type="checkbox"><span><strong>Auto Mode</strong></span></label>
+          <div class="processing-state is-hidden" id="transcription-progress"><div class="processing-spinner"></div><div><strong>Creating transcript</strong><p id="transcription-message">Extracting audio...</p><progress class="progress-track" id="transcription-progress-bar" max="100" value="0">0%</progress></div></div>
+          <p class="error-message is-hidden" id="transcription-error" role="alert"></p>
+          <div class="panel-actions"><button class="secondary-button" data-back="2" type="button">Back</button><button class="primary-button" id="transcribe-button" type="button" disabled>Create transcript</button></div>
+        </section>
+
+        <section class="wizard-panel" data-panel="4" hidden>
+          <div class="panel-intro"><p id="transcript-playback-hint">Fix names, motions, and details before approving. Click a timestamped line to play its audio if the audio was kept.</p><span id="transcript-meta">0 words</span><button class="text-button" id="reveal-transcript-button" type="button">Show files</button></div>
+          <div class="find-replace" role="search">
+            <input id="transcript-find-input" type="search" placeholder="Find a name or phrase" aria-label="Find">
+            <input id="transcript-replace-input" type="text" placeholder="Replace with" aria-label="Replace with">
+            <button class="secondary-button small" id="find-next-button" type="button">Find next</button>
+            <button class="secondary-button small" id="replace-transcript-button" type="button">Replace</button>
+            <button class="secondary-button small" id="replace-all-transcript-button" type="button">Replace all</button>
+          </div>
+          <textarea class="document-editor transcript-review" id="transcript-editor" spellcheck="true" aria-describedby="transcript-playback-hint"></textarea>
+          <div class="export-result is-hidden" id="transcript-export-result" role="status"></div>
+          <div class="panel-actions approval-actions">
+            <button class="secondary-button" data-back="3" type="button">Back</button>
+            <div class="final-actions">
+              <label for="transcript-export-format">Export as</label><select id="transcript-export-format"><option value="docx">Word</option><option value="pdf">PDF</option><option value="txt" selected>Text</option></select>
+              <button class="secondary-button" id="export-transcript-button" type="button">Export</button>
+              <button class="approve-button" id="approve-transcript-button" type="button">Approve & create minutes</button>
+            </div>
+          </div>
+        </section>
+
+        <section class="wizard-panel minutes-panel" id="minutes-panel" data-panel="5" hidden>
+          <div class="processing-state is-hidden" id="minutes-progress"><div class="processing-spinner"></div><div><strong>Drafting minutes</strong><p id="minutes-progress-message">Loading local model...</p><progress class="progress-track" id="minutes-progress-bar" max="100" value="0">0%</progress></div></div>
+          <div class="rich-toolbar" id="rich-toolbar"><button data-command="bold" title="Bold" type="button"><strong>B</strong></button><button data-command="italic" title="Italic" type="button"><em>I</em></button><button data-command="underline" title="Underline" type="button"><u>U</u></button><i></i><button data-command="formatBlock" data-value="H2" type="button">H2</button><button data-command="insertUnorderedList" type="button">List</button><button data-command="insertOrderedList" type="button">1.</button><span class="toolbar-note">Drafted locally from the approved transcript. Review before exporting.</span><button class="secondary-button small" id="regenerate-minutes-button" type="button">Regenerate draft</button></div>
+          <div class="document-ediminute maker-editor" id="minutes-editor" contenteditable="true" spellcheck="true" aria-label="Editable meeting minutes"></div>
+          <div class="save-dock is-hidden" id="minutes-save-dock"><span>Unsaved minutes</span><button class="secondary-button small" id="discard-minutes-button" type="button">Discard</button><button class="primary-button small" id="save-minutes-button" type="button">Save minutes</button></div>
+          <div class="regenerate-confirmation is-hidden" id="regenerate-confirmation" role="group" aria-labelledby="regenerate-confirmation-title">
+            <div><strong id="regenerate-confirmation-title">Replace this draft?</strong><p>Regenerating will replace the current minutes, including any unsaved edits.</p></div>
+            <div class="regenerate-confirmation-actions"><button class="secondary-button small" id="cancel-regenerate-minutes-button" type="button">Keep current draft</button><button class="approve-button small" id="confirm-regenerate-minutes-button" type="button">Replace draft</button></div>
+          </div>
+          <div class="export-result is-hidden" id="minutes-export-result" role="status"></div>
+          <div class="panel-actions approval-actions">
+            <button class="secondary-button" data-back="4" type="button">Back</button>
+            <button class="primary-button minutes-retry" id="retry-minutes-button" type="button">Create minutes</button>
+            <div class="final-actions">
+              <label for="minutes-export-format">Export as</label><select id="minutes-export-format"><option value="docx">Word</option><option value="pdf">PDF</option><option value="txt">Text</option></select>
+              <button class="approve-button" id="export-minutes-button" type="button" disabled>Export minutes</button>
+            </div>
+          </div>
+        </section>
+      </div>
+    </section>
+  </main>
+  <div class="workflow-feedback is-hidden" id="workflow-feedback" role="status" aria-live="polite"><span id="workflow-feedback-message"></span><button id="workflow-feedback-close" type="button" aria-label="Dismiss message">×</button></div>
+</body>
+</html>
