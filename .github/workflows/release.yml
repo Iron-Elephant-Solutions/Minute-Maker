@@ -128,13 +128,34 @@ jobs:
           path: release-files
 
       - name: Generate checksums
-        run: cd release-files && sha256sum * > SHA256SUMS.txt
+        shell: bash
+        run: |
+          shopt -s nullglob
+          mac=(release-files/*.dmg)
+          windows=(release-files/*.exe)
+          linux=(release-files/*.AppImage)
+          if (( ${#mac[@]} == 0 || ${#windows[@]} == 0 || ${#linux[@]} == 0 )); then
+            echo "Missing one or more platform installers." >&2
+            exit 1
+          fi
+          cd release-files
+          sha256sum -- *.dmg *.exe *.AppImage > SHA256SUMS.txt
 
       - name: Create or update draft release
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
-          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+          tag_commit=$(gh api "repos/$GH_REPO/commits/tags/$GITHUB_REF_NAME" --jq .sha)
+          if [[ "$tag_commit" != "$GITHUB_SHA" ]]; then
+            echo "Release tag no longer points to the commit that was built." >&2
+            exit 1
+          fi
+          if release_draft=$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft 2>/dev/null); then
+            if [[ "$release_draft" != "true" ]]; then
+              echo "Refusing to overwrite assets on a published release."
+              exit 1
+            fi
             gh release upload "$GITHUB_REF_NAME" release-files/* --clobber
           else
             gh release create "$GITHUB_REF_NAME" release-files/* --draft --generate-notes --verify-tag

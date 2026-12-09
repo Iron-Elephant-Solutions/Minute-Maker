@@ -1,7 +1,9 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
+const os = require('node:os');
 const path = require('node:path');
+const { spawnSync } = require('node:child_process');
 
 test('packaging uses ASAR, platform ONNX filters, per-user NSIS, and an icon', async () => {
   const packageJson = JSON.parse(await fs.readFile(path.join(__dirname, '..', 'package.json'), 'utf8'));
@@ -28,4 +30,82 @@ test('packaging uses ASAR, platform ONNX filters, per-user NSIS, and an icon', a
 test('unsigned macOS release builds unset the empty signing certificate', async () => {
   const workflow = await fs.readFile(path.join(__dirname, '..', '.github', 'workflows', 'release.yml'), 'utf8');
   assert.match(workflow, /if \[\[ -z "\$CSC_LINK" \]\]; then\s+unset CSC_LINK\s+export CSC_IDENTITY_AUTO_DISCOVERY=false\s+fi/);
+});
+
+test('release commands identify the repository without a checkout', async () => {
+  const workflow = await fs.readFile(path.join(__dirname, '..', '.github', 'workflows', 'release.yml'), 'utf8');
+  const releaseStep = workflow.split('      - name: Create or update draft release\n')[1];
+  assert.match(releaseStep, /GH_REPO: \$\{\{ github\.repository \}\}/);
+});
+
+test('release checksums require all platform installers', { skip: process.platform === 'win32' }, async (context) => {
+  const workflow = await fs.readFile(path.join(__dirname, '..', '.github', 'workflows', 'release.yml'), 'utf8');
+  const checksumStep = workflow.split('      - name: Generate checksums\n')[1].split('      - name: Create or update draft release\n')[0];
+  const script = checksumStep.split('        run: |\n')[1].split('\n').map((line) => line.slice(10)).join('\n');
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'minute-maker-release-test-'));
+  context.after(() => fs.rm(directory, { recursive: true, force: true }));
+  const releaseDirectory = path.join(directory, 'release-files');
+  await fs.mkdir(releaseDirectory);
+  await fs.writeFile(path.join(releaseDirectory, 'mac.dmg'), 'mac');
+  const run = () => spawnSync('bash', ['-e', '-c', script], {
+    cwd: directory,
+    encoding: 'utf8',
+    env: { PATH: '/usr/bin:/bin:/sbin' },
+  });
+  const incomplete = run();
+  assert.equal(incomplete.status, 1);
+  assert.match(incomplete.stderr, /Missing one or more platform installers/);
+  await fs.writeFile(path.join(releaseDirectory, 'windows.exe'), 'windows');
+  await fs.writeFile(path.join(releaseDirectory, 'linux.AppImage'), 'linux');
+  const complete = run();
+  assert.equal(complete.status, 0, complete.stderr);
+  const checksums = await fs.readFile(path.join(releaseDirectory, 'SHA256SUMS.txt'), 'utf8');
+  for (const filename of ['mac.dmg', 'windows.exe', 'linux.AppImage']) assert.match(checksums, new RegExp(filename.replace('.', '\\.')));
+});
+
+test('release script creates drafts, updates drafts, and protects published releases', { skip: process.platform === 'win32' }, async () => {
+  const workflow = await fs.readFile(path.join(__dirname, '..', '.github', 'workflows', 'release.yml'), 'utf8');
+  const releaseStep = workflow.split('      - name: Create or update draft release\n')[1];
+  assert.ok(releaseStep);
+  const script = releaseStep.split('        run: |\n')[1].split('\n').map((line) => line.slice(10)).join('\n');
+  const stub = `
+    gh() {
+      if [[ "$1" == 'api' ]]; then
+        [[ "$2" == "repos/owner/repo/commits/tags/v0.0.1" ]] || return 2
+        if [[ "$SCENARIO" == 'stale' ]]; then printf 'other-commit\\n'; else printf 'built-commit\\n'; fi
+        return 0
+      fi
+      case "$1 $2" in
+        'release view')
+          case "$SCENARIO" in
+            missing) return 1 ;;
+            draft) printf 'true\\n' ;;
+            published) printf 'false\\n' ;;
+          esac ;;
+        'release create') printf 'CREATE %s\\n' "$*" ;;
+        'release upload') printf 'UPLOAD %s\\n' "$*" ;;
+        *) return 2 ;;
+      esac
+    }
+  `;
+  function runScenario(scenario) {
+    return spawnSync('bash', ['-e', '-c', `${stub}\n${script}`], {
+      encoding: 'utf8',
+      env: { PATH: '/usr/bin:/bin', GH_REPO: 'owner/repo', GITHUB_REF_NAME: 'v0.0.1', GITHUB_SHA: 'built-commit', SCENARIO: scenario },
+    });
+  }
+  const missing = runScenario('missing');
+  assert.equal(missing.status, 0, missing.stderr);
+  assert.match(missing.stdout, /CREATE .*--draft.*--verify-tag/);
+  const draft = runScenario('draft');
+  assert.equal(draft.status, 0, draft.stderr);
+  assert.match(draft.stdout, /UPLOAD .*--clobber/);
+  const published = runScenario('published');
+  assert.equal(published.status, 1);
+  assert.match(published.stdout, /Refusing to overwrite/);
+  assert.doesNotMatch(published.stdout, /UPLOAD|CREATE/);
+  const stale = runScenario('stale');
+  assert.equal(stale.status, 1);
+  assert.match(stale.stderr, /tag no longer points to the commit/);
+  assert.doesNotMatch(stale.stdout, /UPLOAD|CREATE/);
 });
