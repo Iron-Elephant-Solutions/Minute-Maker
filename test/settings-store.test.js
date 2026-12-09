@@ -15,12 +15,12 @@ function secureStorage() {
       const iv = randomBytes(12);
       const cipher = createCipheriv('aes-256-gcm', key, iv);
       const encrypted = Buffer.concat([cipher.update(value, 'utf8'), cipher.final()]);
-      return Buffer.concat([iv, cipher.getAuthTag(), encrypted]);
+      return Buffer.concat([Buffer.from('v11'), iv, cipher.getAuthTag(), encrypted]);
     },
     async decryptStringAsync(value) {
-      const cipher = createDecipheriv('aes-256-gcm', key, value.subarray(0, 12));
-      cipher.setAuthTag(value.subarray(12, 28));
-      return { result: Buffer.concat([cipher.update(value.subarray(28)), cipher.final()]).toString('utf8'), shouldReEncrypt: false };
+      const cipher = createDecipheriv('aes-256-gcm', key, value.subarray(3, 15));
+      cipher.setAuthTag(value.subarray(15, 31));
+      return { result: Buffer.concat([cipher.update(value.subarray(31)), cipher.final()]).toString('utf8'), shouldReEncrypt: false };
     },
   };
 }
@@ -102,7 +102,10 @@ test('failed key rotation leaves the original ciphertext intact', async (context
   const rotated = createSettingsStore(filePath, {
     ...storage,
     async decryptStringAsync(value) { return { ...await storage.decryptStringAsync(value), shouldReEncrypt: true }; },
-    async encryptStringAsync() { throw new Error('Synthetic encryption failure'); },
+    async encryptStringAsync(value) {
+      if (value === 'minute-maker-storage-check') return storage.encryptStringAsync(value);
+      throw new Error('Synthetic encryption failure');
+    },
   });
   await assert.rejects(rotated.load(), /Could not encrypt/);
   assert.equal(await fs.readFile(filePath, 'utf8'), original);
@@ -134,7 +137,10 @@ test('failed encryption cannot overwrite existing settings or create plaintext t
   await assert.rejects(unavailable.load(), /Secure system storage is unavailable/);
   const broken = createSettingsStore(filePath, {
     ...storage,
-    async encryptStringAsync() { throw new Error('Synthetic encryption failure'); },
+    async encryptStringAsync(value) {
+      if (value === 'minute-maker-storage-check') return storage.encryptStringAsync(value);
+      throw new Error('Synthetic encryption failure');
+    },
   });
   await assert.rejects(broken.save(settings), /Could not encrypt SMTP settings/);
   assert.equal(await fs.readFile(filePath, 'utf8'), original);
