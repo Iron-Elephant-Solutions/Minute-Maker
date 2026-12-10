@@ -11,7 +11,11 @@ permissions:
 
 jobs:
   validate:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -94,7 +98,7 @@ jobs:
       - name: Verify packaged model dependencies
         env:
           TEST_PACKAGED_WORKER: '1'
-        run: node --test test/packaging.test.js
+        run: node --test --test-name-pattern="packaged portable Node loads the model dependencies" test/packaging.test.js
 
       - name: Upload macOS installer
         if: matrix.platform == 'macos'

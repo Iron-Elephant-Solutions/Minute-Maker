@@ -5,6 +5,33 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 
+function normalizeWorkflow(text) {
+  return text.replace(/\r\n/g, '\n');
+}
+
+async function readReleaseWorkflow() {
+  return normalizeWorkflow(await fs.readFile(path.join(__dirname, '..', '.github', 'workflows', 'release.yml'), 'utf8'));
+}
+
+test('release workflow parsing accepts Windows and Unix line endings', () => {
+  for (const newline of ['\n', '\r\n']) {
+    const workflow = ['jobs:', '      - name: Create or update draft release', '        env:', '          GH_REPO: ${{ github.repository }}'].join(newline);
+    const releaseStep = normalizeWorkflow(workflow).split('      - name: Create or update draft release\n')[1];
+    assert.match(releaseStep, /GH_REPO: \$\{\{ github\.repository \}\}/);
+  }
+});
+
+test('release validates every platform before building and limits post-build tests', async () => {
+  const workflow = await readReleaseWorkflow();
+  const validation = workflow.split('  validate:\n')[1].split('  build:\n')[0];
+  const buildJob = workflow.split('  build:\n')[1].split('  release:\n')[0];
+  assert.match(validation, /os: \[ubuntu-latest, windows-latest, macos-latest\]/);
+  assert.match(validation, /runs-on: \$\{\{ matrix\.os \}\}/);
+  assert.match(validation, /run: pnpm test/);
+  assert.match(buildJob, /needs: validate/);
+  assert.match(buildJob, /TEST_PACKAGED_WORKER: '1'\s+run: node --test --test-name-pattern="packaged portable Node loads the model dependencies" test\/packaging\.test\.js/);
+});
+
 test('packaging uses ASAR, platform ONNX filters, per-user NSIS, and an icon', async () => {
   const packageJson = JSON.parse(await fs.readFile(path.join(__dirname, '..', 'package.json'), 'utf8'));
   const { build } = packageJson;
@@ -60,18 +87,18 @@ test('packaged portable Node loads the model dependencies', { skip: !process.env
 });
 
 test('macOS release builds use ad-hoc signing only when no certificate is configured', async () => {
-  const workflow = await fs.readFile(path.join(__dirname, '..', '.github', 'workflows', 'release.yml'), 'utf8');
+  const workflow = await readReleaseWorkflow();
   assert.match(workflow, /if \[\[ -z "\$CSC_LINK" \]\]; then\s+unset CSC_LINK\s+export CSC_IDENTITY_AUTO_DISCOVERY=false\s+pnpm run dist --publish never -c\.mac\.identity=- -c\.mac\.hardenedRuntime=false\s+else\s+pnpm run dist --publish never\s+fi/);
 });
 
 test('release commands identify the repository without a checkout', async () => {
-  const workflow = await fs.readFile(path.join(__dirname, '..', '.github', 'workflows', 'release.yml'), 'utf8');
+  const workflow = await readReleaseWorkflow();
   const releaseStep = workflow.split('      - name: Create or update draft release\n')[1];
   assert.match(releaseStep, /GH_REPO: \$\{\{ github\.repository \}\}/);
 });
 
 test('release checksums require all platform installers', { skip: process.platform === 'win32' }, async (context) => {
-  const workflow = await fs.readFile(path.join(__dirname, '..', '.github', 'workflows', 'release.yml'), 'utf8');
+  const workflow = await readReleaseWorkflow();
   const checksumStep = workflow.split('      - name: Generate checksums\n')[1].split('      - name: Create or update draft release\n')[0];
   const script = checksumStep.split('        run: |\n')[1].split('\n').map((line) => line.slice(10)).join('\n');
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'minute-maker-release-test-'));
@@ -96,7 +123,7 @@ test('release checksums require all platform installers', { skip: process.platfo
 });
 
 test('release script creates drafts, updates drafts, and protects published releases', { skip: process.platform === 'win32' }, async () => {
-  const workflow = await fs.readFile(path.join(__dirname, '..', '.github', 'workflows', 'release.yml'), 'utf8');
+  const workflow = await readReleaseWorkflow();
   const releaseStep = workflow.split('      - name: Create or update draft release\n')[1];
   assert.ok(releaseStep);
   const script = releaseStep.split('        run: |\n')[1].split('\n').map((line) => line.slice(10)).join('\n');
