@@ -5,11 +5,38 @@ const os = require('node:os');
 const path = require('node:path');
 const { EventStore } = require('../src/event-store');
 
+async function createTestStore(context, prefix) {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), prefix));
+  let store;
+  context.after(async () => {
+    store?.close();
+    await fs.rm(directory, { recursive: true, force: true });
+  });
+  store = new EventStore(path.join(directory, 'events.sqlite'));
+  return { directory, store };
+}
+
+test('test store closes its database before removing the directory', async (context) => {
+  let cleanup;
+  const { directory, store } = await createTestStore({ after: (callback) => { cleanup = callback; } }, 'minute-maker-cleanup-');
+  const originalRemove = fs.rm;
+  context.after(() => originalRemove(directory, { recursive: true, force: true }));
+  let removed = false;
+  fs.rm = async (...args) => {
+    assert.throws(() => store.database.prepare('SELECT 1'));
+    removed = true;
+    return originalRemove(...args);
+  };
+  try {
+    await cleanup();
+  } finally {
+    fs.rm = originalRemove;
+  }
+  assert.equal(removed, true);
+});
+
 test('event store persists metadata, transcript, and minutes', async (context) => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'minute-maker-events-'));
-  context.after(() => fs.rm(directory, { recursive: true, force: true }));
-  const store = new EventStore(path.join(directory, 'events.sqlite'));
-  context.after(() => store.close());
+  const { directory, store } = await createTestStore(context, 'minute-maker-events-');
   const outputDirectory = path.join(directory, 'output');
 
   const event = store.create({
@@ -56,10 +83,7 @@ test('event store persists metadata, transcript, and minutes', async (context) =
 });
 
 test('updating details preserves agenda when it is omitted', async (context) => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'minute-maker-agenda-'));
-  context.after(() => fs.rm(directory, { recursive: true, force: true }));
-  const store = new EventStore(path.join(directory, 'events.sqlite'));
-  context.after(() => store.close());
+  const { directory, store } = await createTestStore(context, 'minute-maker-agenda-');
   const outputDirectory = path.join(directory, 'output');
 
   const event = store.create({
@@ -79,10 +103,7 @@ test('updating details preserves agenda when it is omitted', async (context) => 
 });
 
 test('event store lists and searches beyond the dashboard history limit', async (context) => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'minute-maker-list-'));
-  context.after(() => fs.rm(directory, { recursive: true, force: true }));
-  const store = new EventStore(path.join(directory, 'events.sqlite'));
-  context.after(() => store.close());
+  const { directory, store } = await createTestStore(context, 'minute-maker-list-');
 
   for (let index = 1; index <= 21; index += 1) {
     store.create({
@@ -101,10 +122,7 @@ test('event store lists and searches beyond the dashboard history limit', async 
 });
 
 test('event store deletes an event and can clone its metadata', async (context) => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'minute-maker-event-actions-'));
-  context.after(() => fs.rm(directory, { recursive: true, force: true }));
-  const store = new EventStore(path.join(directory, 'events.sqlite'));
-  context.after(() => store.close());
+  const { directory, store } = await createTestStore(context, 'minute-maker-event-actions-');
   const event = store.create({
     name: 'Original meeting',
     occurredAt: '2026-12-09T18:00',
@@ -133,10 +151,7 @@ test('event store deletes an event and can clone its metadata', async (context) 
 });
 
 test('event store rejects missing core metadata', async (context) => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'minute-maker-required-'));
-  context.after(() => fs.rm(directory, { recursive: true, force: true }));
-  const store = new EventStore(path.join(directory, 'events.sqlite'));
-  context.after(() => store.close());
+  const { directory, store } = await createTestStore(context, 'minute-maker-required-');
 
   assert.throws(() => store.create({
     name: '',
